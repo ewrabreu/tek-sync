@@ -19,8 +19,16 @@ contextBridge.exposeInMainWorld('tekSync', {
   minimizeToTray: () => ipcRenderer.invoke('window:hide'),
   toggleAlwaysOnTop: (val) => ipcRenderer.invoke('window:always-on-top', val),
   copyText: (text) => ipcRenderer.invoke('app:copy-text', text),
+  openExternal: (url) => ipcRenderer.invoke('app:open-external', url),
   checkForUpdates: () => ipcRenderer.invoke('updater:check'),
   installUpdateNow: () => ipcRenderer.invoke('updater:install'),
+
+  // AniList / AniChart Calendar
+  getAiringSchedule: (forceRefresh = false) => ipcRenderer.invoke('anilist:get-schedule', { forceRefresh }),
+  setAniListProfile: (input) => ipcRenderer.invoke('anilist:set-profile', input),
+  getAniListProfile: (forceRefresh = false) => ipcRenderer.invoke('anilist:get-profile', { forceRefresh }),
+  clearAniListProfile: () => ipcRenderer.invoke('anilist:clear-profile'),
+  searchInStremio: (query) => ipcRenderer.invoke('stremio:search', query),
 
   // Subscriptions
   onRoomUpdate: (cb) => ipcRenderer.on('room:update', (_, data) => cb(data)),

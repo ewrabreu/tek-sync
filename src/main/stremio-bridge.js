@@ -713,6 +713,13 @@ class StremioBridge extends EventEmitter {
     const safeHash = JSON.stringify(hash);
     return await this.evaluate(`window.__TEK_SYNC__ ? window.__TEK_SYNC__.openHash(${safeHash}) : { ok: false }`);
   }
+
+  async searchInStremio(query) {
+    if (!this.connected || !query) return { ok: false };
+    const targetHash = `#/search?search=${encodeURIComponent(String(query).trim())}`;
+    const safeHash = JSON.stringify(targetHash);
+    return await this.evaluate(`window.__TEK_SYNC__ ? window.__TEK_SYNC__.openHash(${safeHash}) : { ok: false }`);
+  }
 }
 
 module.exports = { StremioBridge, parseStremioPlayerHash };

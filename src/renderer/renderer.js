@@ -9,6 +9,17 @@ let appState = {
 };
 
 let toastTimer = null;
+let activeNav = 'room'; // 'room' | 'calendar'
+
+let calendarState = {
+  loaded: false,
+  loading: false,
+  scope: 'all', // 'all' | 'personal'
+  selectedDay: 'all', // 'all' | 'YYYY-MM-DD'
+  items: [],
+  profile: null, // { user, statusByMediaId, trackedCount }
+  editingProfile: false
+};
 
 function showToast(text) {
   const el = $('toast');
@@ -74,6 +85,14 @@ function renderRoom() {
   const room = appState.room;
   const inRoom = room.mode === 'host' || room.mode === 'client';
 
+  if (activeNav === 'calendar') {
+    $('setupView').classList.add('hidden');
+    $('roomView').classList.add('hidden');
+    $('calendarView').classList.remove('hidden');
+    return;
+  }
+
+  $('calendarView').classList.add('hidden');
   $('setupView').classList.toggle('hidden', inRoom);
   $('roomView').classList.toggle('hidden', !inRoom);
 
@@ -230,6 +249,249 @@ function showSetupError(msg) {
   }
 }
 
+function getLocalDayKey(unixSec) {
+  const d = new Date(unixSec * 1000);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+function getDayHeaderLabel(dayKey) {
+  const [y, m, d] = dayKey.split('-').map(Number);
+  const date = new Date(y, m - 1, d);
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const diffDays = Math.round((date - today) / 86400000);
+
+  const weekday = date.toLocaleDateString('pt-BR', { weekday: 'long' });
+  const shortDate = `${String(d).padStart(2, '0')}/${String(m).padStart(2, '0')}`;
+  if (diffDays === 0) return `Hoje • ${weekday}, ${shortDate}`;
+  if (diffDays === 1) return `Amanhã • ${weekday}, ${shortDate}`;
+  return `${weekday}, ${shortDate}`;
+}
+
+function getDayPillLabel(dayKey) {
+  const [y, m, d] = dayKey.split('-').map(Number);
+  const date = new Date(y, m - 1, d);
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const diffDays = Math.round((date - today) / 86400000);
+  if (diffDays === 0) return 'Hoje';
+  if (diffDays === 1) return 'Amanhã';
+  return date.toLocaleDateString('pt-BR', { weekday: 'short' }).replace('.', '');
+}
+
+function formatAiringCountdown(unixSec) {
+  const diffSec = unixSec - Math.floor(Date.now() / 1000);
+  const abs = Math.abs(diffSec);
+  const days = Math.floor(abs / 86400);
+  const hours = Math.floor((abs % 86400) / 3600);
+  const mins = Math.floor((abs % 3600) / 60);
+
+  let span = '';
+  if (days > 0) span = `${days}d ${hours}h`;
+  else if (hours > 0) span = `${hours}h ${mins}m`;
+  else span = `${Math.max(1, mins)}m`;
+
+  if (diffSec <= 0) {
+    return { text: `✓ Lançou há ${span}`, aired: true };
+  }
+  return { text: `em ${span}`, aired: false };
+}
+
+function renderAniListProfileBox() {
+  const hasUser = Boolean(calendarState.profile && calendarState.profile.user);
+  const showDisplay = hasUser && !calendarState.editingProfile;
+
+  $('anilistProfileDisplay').classList.toggle('hidden', !showDisplay);
+  $('anilistProfileForm').classList.toggle('hidden', showDisplay);
+
+  if (hasUser) {
+    const u = calendarState.profile.user;
+    $('anilistAvatar').src = u.avatar || '../../assets/icon.png';
+    $('anilistUserName').textContent = u.name;
+    $('anilistUserMeta').textContent = `${calendarState.profile.trackedCount || 0} animes na sua lista`;
+    if (!$('inputAniList').value) {
+      $('inputAniList').value = u.name;
+    }
+  }
+}
+
+function renderCalendar() {
+  renderAniListProfileBox();
+
+  const statusMap = calendarState.profile?.statusByMediaId || {};
+  const allItems = calendarState.items || [];
+  const personalItems = allItems.filter((item) => Boolean(statusMap[item.mediaId]));
+
+  $('calCountAll').textContent = String(allItems.length);
+  $('calCountPersonal').textContent = String(personalItems.length);
+
+  $('calTabAll').classList.toggle('active', calendarState.scope === 'all');
+  $('calTabPersonal').classList.toggle('active', calendarState.scope === 'personal');
+
+  const scopedItems = calendarState.scope === 'personal' ? personalItems : allItems;
+
+  const dayKeys = [...new Set(allItems.map((it) => getLocalDayKey(it.airingAt)))].sort();
+  const pillsEl = $('calDayPills');
+  pillsEl.innerHTML = [
+    `<button class="day-pill ${calendarState.selectedDay === 'all' ? 'active' : ''}" data-day="all">Todos</button>`,
+    ...dayKeys.map(
+      (dk) =>
+        `<button class="day-pill ${calendarState.selectedDay === dk ? 'active' : ''}" data-day="${dk}">${escapeHtml(getDayPillLabel(dk))}</button>`
+    )
+  ].join('');
+
+  pillsEl.querySelectorAll('.day-pill').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      calendarState.selectedDay = btn.dataset.day;
+      renderCalendar();
+    });
+  });
+
+  const listEl = $('calendarList');
+
+  if (calendarState.loading && allItems.length === 0) {
+    listEl.innerHTML = '<div class="empty-state">Carregando lançamentos do AniChart / AniList...</div>';
+    return;
+  }
+
+  if (calendarState.scope === 'personal' && (!calendarState.profile || !calendarState.profile.user)) {
+    listEl.innerHTML = `
+      <div class="empty-state">
+        Adicione seu usuário ou link do <strong>AniList</strong> acima (ex: <code>TONCHAN</code>) para ver seu calendário pessoal!
+      </div>
+    `;
+    return;
+  }
+
+  const filtered =
+    calendarState.selectedDay === 'all'
+      ? scopedItems
+      : scopedItems.filter((it) => getLocalDayKey(it.airingAt) === calendarState.selectedDay);
+
+  if (filtered.length === 0) {
+    listEl.innerHTML = `
+      <div class="empty-state">
+        Nenhum episódio encontrado para este filtro.
+      </div>
+    `;
+    return;
+  }
+
+  const groups = new Map();
+  for (const item of filtered) {
+    const dk = getLocalDayKey(item.airingAt);
+    if (!groups.has(dk)) groups.set(dk, []);
+    groups.get(dk).push(item);
+  }
+
+  const statusLabels = {
+    CURRENT: { text: 'Assistindo', cls: '' },
+    REPEATING: { text: 'Reassistindo', cls: '' },
+    PLANNING: { text: 'Planejando', cls: 'planning' }
+  };
+
+  listEl.innerHTML = [...groups.entries()]
+    .map(([dk, items]) => {
+      const cards = items
+        .map((it) => {
+          const dt = new Date(it.airingAt * 1000);
+          const timeStr = `${String(dt.getHours()).padStart(2, '0')}:${String(dt.getMinutes()).padStart(2, '0')}`;
+          const cd = formatAiringCountdown(it.airingAt);
+          const userStatus = statusMap[it.mediaId];
+          const badge = userStatus && statusLabels[userStatus];
+
+          return `
+            <div class="cal-card" data-title="${escapeHtml(it.romajiTitle || it.title)}" data-url="${escapeHtml(it.siteUrl)}" title="Clique para buscar no Stremio">
+              <img class="cal-cover" src="${escapeHtml(it.cover)}" alt="${escapeHtml(it.title)}" loading="lazy" />
+              <div class="cal-info">
+                <div class="cal-title">${escapeHtml(it.title)}</div>
+                <div class="cal-badges">
+                  <span class="cal-ep">Ep ${it.episode}${it.totalEpisodes ? '/' + it.totalEpisodes : ''}</span>
+                  ${badge ? `<span class="cal-status-badge ${badge.cls}">${badge.text}</span>` : ''}
+                </div>
+                <div class="cal-time-row">
+                  <span>🕒 ${timeStr}</span>
+                  <span class="cal-countdown ${cd.aired ? 'aired' : ''}">${cd.text}</span>
+                </div>
+              </div>
+              <button class="cal-ext-btn" data-url="${escapeHtml(it.siteUrl)}" title="Abrir no AniList">↗</button>
+            </div>
+          `;
+        })
+        .join('');
+
+      return `
+        <div class="cal-day-group">
+          <div class="cal-day-header">${escapeHtml(getDayHeaderLabel(dk))}</div>
+          ${cards}
+        </div>
+      `;
+    })
+    .join('');
+
+  listEl.querySelectorAll('.cal-card').forEach((card) => {
+    card.addEventListener('click', async (e) => {
+      if (e.target.closest('.cal-ext-btn')) return;
+      const title = card.dataset.title;
+      const url = card.dataset.url;
+      if (appState.stremio.cdpConnected) {
+        const res = await window.tekSync.searchInStremio(title);
+        if (res.ok) {
+          showToast(`Buscando "${title}" no Stremio...`);
+          return;
+        }
+      }
+      window.tekSync.openExternal(url);
+    });
+  });
+
+  listEl.querySelectorAll('.cal-ext-btn').forEach((btn) => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      window.tekSync.openExternal(btn.dataset.url);
+    });
+  });
+}
+
+async function loadCalendarData(forceRefresh = false) {
+  calendarState.loading = true;
+  renderCalendar();
+
+  const [schedRes, profRes] = await Promise.all([
+    window.tekSync.getAiringSchedule(forceRefresh),
+    window.tekSync.getAniListProfile(forceRefresh)
+  ]);
+
+  calendarState.loading = false;
+  calendarState.loaded = true;
+
+  if (schedRes && schedRes.ok) {
+    calendarState.items = schedRes.items || [];
+  } else if (schedRes && schedRes.error) {
+    showToast(schedRes.error);
+  }
+
+  if (profRes && profRes.ok) {
+    calendarState.profile = profRes.user ? profRes : null;
+  }
+
+  renderCalendar();
+}
+
+function setActiveNav(nav) {
+  activeNav = nav;
+  $('navRoom').classList.toggle('active', nav === 'room');
+  $('navCalendar').classList.toggle('active', nav === 'calendar');
+  renderRoom();
+  if (nav === 'calendar') {
+    if (!calendarState.loaded) {
+      loadCalendarData(false);
+    } else {
+      renderCalendar();
+    }
+  }
+}
+
 async function init() {
   const initial = await window.tekSync.getInitialData();
   appState = initial;
@@ -237,6 +499,7 @@ async function init() {
   $('versionBadge').textContent = `v${initial.version}`;
   $('inputName').value = initial.config.name || '';
   $('inputHostIp').value = initial.config.lastHostIp || '';
+  $('inputAniList').value = initial.config.anilistProfile || '';
   $('chkOnlyStremio').checked = Boolean(initial.config.onlyWhenStremioOpen);
   $('chkAutoStart').checked = Boolean(initial.config.autoStart);
   $('btnPin').classList.toggle('active', Boolean(initial.config.alwaysOnTop));
@@ -245,10 +508,68 @@ async function init() {
   renderNetwork();
   renderRoom();
 
-  // Tabs
-  document.querySelectorAll('.tab').forEach((btn) => {
+  // Main Nav (Watch Together vs Calendar)
+  $('navRoom').addEventListener('click', () => setActiveNav('room'));
+  $('navCalendar').addEventListener('click', () => setActiveNav('calendar'));
+
+  // Calendar scope tabs
+  $('calTabAll').addEventListener('click', () => {
+    calendarState.scope = 'all';
+    renderCalendar();
+  });
+  $('calTabPersonal').addEventListener('click', () => {
+    calendarState.scope = 'personal';
+    renderCalendar();
+  });
+
+  // AniList profile controls
+  $('btnSaveAniList').addEventListener('click', async () => {
+    const val = $('inputAniList').value.trim();
+    const errEl = $('anilistError');
+    if (!val) {
+      errEl.textContent = 'Digite seu usuário ou link do AniList.';
+      errEl.classList.remove('hidden');
+      return;
+    }
+    errEl.classList.add('hidden');
+    $('btnSaveAniList').disabled = true;
+    $('btnSaveAniList').textContent = '...';
+    const res = await window.tekSync.setAniListProfile(val);
+    $('btnSaveAniList').disabled = false;
+    $('btnSaveAniList').textContent = 'Salvar';
+
+    if (!res.ok) {
+      errEl.textContent = res.error || 'Perfil não encontrado.';
+      errEl.classList.remove('hidden');
+    } else {
+      calendarState.profile = res;
+      calendarState.editingProfile = false;
+      calendarState.scope = 'personal';
+      renderCalendar();
+      showToast(`Perfil AniList conectado: ${res.user.name}`);
+    }
+  });
+
+  $('btnEditAniList').addEventListener('click', () => {
+    calendarState.editingProfile = true;
+    renderAniListProfileBox();
+    $('inputAniList').focus();
+  });
+
+  $('btnRefreshCalendar').addEventListener('click', async () => {
+    showToast('Atualizando calendário e lista do AniList...');
+    await loadCalendarData(true);
+    showToast('Calendário atualizado!');
+  });
+
+  const openAniChart = () => window.tekSync.openExternal('https://anichart.net/airing');
+  $('btnOpenAniChart').addEventListener('click', openAniChart);
+  $('btnOpenAniChart2').addEventListener('click', openAniChart);
+
+  // Setup Tabs (Join vs Host)
+  document.querySelectorAll('.tab[data-tab]').forEach((btn) => {
     btn.addEventListener('click', () => {
-      document.querySelectorAll('.tab').forEach((b) => b.classList.remove('active'));
+      document.querySelectorAll('.tab[data-tab]').forEach((b) => b.classList.remove('active'));
       btn.classList.add('active');
       const tab = btn.dataset.tab;
       $('panelJoin').classList.toggle('hidden', tab !== 'join');

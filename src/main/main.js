@@ -1,4 +1,4 @@
-const { app, BrowserWindow, Tray, Menu, ipcMain, clipboard, screen, nativeImage } = require('electron');
+const { app, BrowserWindow, Tray, Menu, ipcMain, clipboard, screen, nativeImage, shell } = require('electron');
 const path = require('path');
 const fs = require('fs');
 
@@ -7,6 +7,7 @@ const { StremioWatcher, STREMIO_DEBUG_PORT } = require('./stremio-watcher');
 const { StremioBridge } = require('./stremio-bridge');
 const { SyncRoom, DEFAULT_PORT } = require('./sync-room');
 const { initUpdater } = require('./updater');
+const { fetchAiringSchedule, fetchUserProfile } = require('./anilist');
 
 const gotLock = app.requestSingleInstanceLock();
 if (!gotLock) {
@@ -29,6 +30,7 @@ function loadConfig() {
   const defaults = {
     name: '',
     lastHostIp: '',
+    anilistProfile: '',
     port: DEFAULT_PORT,
     onlyWhenStremioOpen: true,
     alwaysOnTop: true,
@@ -415,6 +417,52 @@ function registerIpc() {
   ipcMain.handle('updater:check', () => (updaterApi ? updaterApi.checkForUpdates() : { ok: false }));
   ipcMain.handle('updater:install', () => {
     if (updaterApi) updaterApi.installUpdateNow();
+  });
+
+  // AniList / AniChart Calendar IPC
+  ipcMain.handle('anilist:get-schedule', async (_, { forceRefresh } = {}) => {
+    try {
+      const items = await fetchAiringSchedule(Boolean(forceRefresh));
+      return { ok: true, items };
+    } catch (err) {
+      return { ok: false, error: err.message || 'Erro ao carregar calendário' };
+    }
+  });
+
+  ipcMain.handle('anilist:set-profile', async (_, input) => {
+    const res = await fetchUserProfile(input, true);
+    if (res.ok && res.user) {
+      saveConfig({ anilistProfile: res.user.name });
+    }
+    return res;
+  });
+
+  ipcMain.handle('anilist:get-profile', async (_, { forceRefresh } = {}) => {
+    const cfg = loadConfig();
+    if (!cfg.anilistProfile) {
+      return { ok: true, user: null, statusByMediaId: {}, trackedCount: 0 };
+    }
+    return await fetchUserProfile(cfg.anilistProfile, Boolean(forceRefresh));
+  });
+
+  ipcMain.handle('anilist:clear-profile', () => {
+    saveConfig({ anilistProfile: '' });
+    return { ok: true };
+  });
+
+  ipcMain.handle('stremio:search', async (_, query) => {
+    if (!stremioBridge.connected) {
+      return { ok: false, error: 'Stremio não conectado' };
+    }
+    return await stremioBridge.searchInStremio(query);
+  });
+
+  ipcMain.handle('app:open-external', (_, url) => {
+    if (typeof url === 'string' && /^https?:\/\//i.test(url)) {
+      shell.openExternal(url);
+      return true;
+    }
+    return false;
   });
 }
 

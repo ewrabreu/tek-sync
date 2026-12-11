@@ -46,6 +46,12 @@
       <button id="btnRestartStremio" class="btn-notice">Reiniciar Stremio</button>
     </div>
 
+    <!-- Main Navigation Tabs -->
+    <nav class="main-nav">
+      <button id="navRoom" class="main-nav-btn active" data-nav="room">📺 Watch Together</button>
+      <button id="navCalendar" class="main-nav-btn" data-nav="calendar">📅 Calendário</button>
+    </nav>
+
     <!-- Main Scrollable Content -->
     <main class="content">
       <!-- SETUP VIEW -->
@@ -133,6 +139,53 @@
         <!-- Activity Log -->
         <div class="section-title">Atividade</div>
         <div id="activityFeed" class="activity-feed card"></div>
+      </section>
+
+      <!-- CALENDAR VIEW (AniChart / AniList) -->
+      <section id="calendarView" class="view hidden">
+        <!-- AniList Profile Card -->
+        <div class="card anilist-card">
+          <div id="anilistProfileDisplay" class="anilist-profile-row hidden">
+            <div class="anilist-user-left">
+              <img id="anilistAvatar" class="anilist-avatar" src="" alt="AniList" />
+              <div>
+                <div id="anilistUserName" class="anilist-username">—</div>
+                <div id="anilistUserMeta" class="anilist-usermeta">AniList conectado</div>
+              </div>
+            </div>
+            <div class="anilist-profile-actions">
+              <button id="btnEditAniList" class="icon-btn" title="Trocar perfil do AniList">✎</button>
+              <button id="btnRefreshCalendar" class="icon-btn" title="Atualizar calendário e lista">↻</button>
+              <button id="btnOpenAniChart" class="icon-btn" title="Abrir anichart.net/airing no navegador">↗</button>
+            </div>
+          </div>
+
+          <div id="anilistProfileForm" class="anilist-form">
+            <div class="anilist-form-header">
+              <span class="field-label" style="margin:0;">Seu perfil do AniList (para calendário pessoal)</span>
+              <button id="btnOpenAniChart2" class="link-btn" title="Abrir anichart.net/airing">AniChart ↗</button>
+            </div>
+            <div class="anilist-input-row">
+              <input id="inputAniList" class="input" style="margin:0;" type="text" placeholder="Ex: TONCHAN ou https://anilist.co/user/TONCHAN/" autocomplete="off" />
+              <button id="btnSaveAniList" class="btn btn-primary btn-sm">Salvar</button>
+            </div>
+            <div id="anilistError" class="error-text hidden"></div>
+          </div>
+        </div>
+
+        <!-- Scope Tabs: Full vs Personal -->
+        <div class="tabs" style="margin-bottom:0;">
+          <button id="calTabAll" class="tab active" data-cal-scope="all">Completo (<span id="calCountAll">0</span>)</button>
+          <button id="calTabPersonal" class="tab" data-cal-scope="personal">Pessoal (<span id="calCountPersonal">0</span>)</button>
+        </div>
+
+        <!-- Day Filter Strip -->
+        <div id="calDayPills" class="day-pills"></div>
+
+        <!-- Calendar List -->
+        <div id="calendarList" class="calendar-list">
+          <div class="empty-state">Carregando calendário de lançamentos...</div>
+        </div>
       </section>
     </main>
 
