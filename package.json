@@ -1,7 +1,7 @@
 {
   "name": "tek-sync",
   "productName": "Tek Sync",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Watch Together para Stremio via Radmin VPN com sincronização em tempo real e auto-atualização pelo GitHub.",
   "main": "src/main/main.js",
   "author": "ewrabreu",

@@ -430,9 +430,10 @@ function fetchJson(url, timeoutMs = 6000) {
 }
 
 class StremioBridge extends EventEmitter {
-  constructor(cdpPort = 9222) {
+  constructor(cdpPorts = [19222, 9222]) {
     super();
-    this.cdpPort = cdpPort;
+    this.cdpPorts = Array.isArray(cdpPorts) ? cdpPorts : [cdpPorts];
+    this.activePort = null;
     this.ws = null;
     this.connected = false;
     this.msgId = 1;
@@ -471,14 +472,31 @@ class StremioBridge extends EventEmitter {
 
   async connect() {
     if (this.connected || this.ws) return;
-    const targets = await fetchJson(`http://127.0.0.1:${this.cdpPort}/json`, 2000);
-    if (!Array.isArray(targets) || targets.length === 0) return;
 
-    const target =
-      targets.find((t) => t.type === 'page' && t.webSocketDebuggerUrl && /stremio/i.test(t.url || t.title || '')) ||
-      targets.find((t) => t.type === 'page' && t.webSocketDebuggerUrl);
+    let target = null;
+    let foundPort = null;
+
+    for (const port of this.cdpPorts) {
+      const targets = await fetchJson(`http://127.0.0.1:${port}/json`, 1500);
+      if (!Array.isArray(targets) || targets.length === 0) continue;
+
+      // Strictly match Stremio pages only — never hijack WhatsApp/Teams/other WebView2 apps!
+      const stremioTarget = targets.find((t) => {
+        if (t.type !== 'page' || !t.webSocketDebuggerUrl) return false;
+        const u = (t.url || '').toLowerCase();
+        const title = (t.title || '').toLowerCase();
+        return u.includes('stremio') || title.includes('stremio') || u.includes('127.0.0.1:11470');
+      });
+
+      if (stremioTarget) {
+        target = stremioTarget;
+        foundPort = port;
+        break;
+      }
+    }
 
     if (!target || !target.webSocketDebuggerUrl) return;
+    this.activePort = foundPort;
 
     const ws = new WebSocket(target.webSocketDebuggerUrl);
     this.ws = ws;
@@ -588,11 +606,20 @@ class StremioBridge extends EventEmitter {
       return this.metaCache.get(cacheKey);
     }
 
-    const cinemetaUrl = `https://v3-cinemeta.strem.io/meta/${encodeURIComponent(parsed.type)}/${encodeURIComponent(parsed.id)}.json`;
-    const data = await fetchJson(cinemetaUrl, 5000);
-    if (data && data.meta) {
-      this.metaCache.set(cacheKey, data.meta);
-      return data.meta;
+    const urls = [];
+    // Prefer the exact metaTransportUrl from Stremio (supports Kitsu/Anime/TMDB/custom addons!)
+    if (parsed.metaTransportUrl && /^https?:\/\//i.test(parsed.metaTransportUrl)) {
+      const base = parsed.metaTransportUrl.replace(/\/manifest\.json\/?$/i, '');
+      urls.push(`${base}/meta/${encodeURIComponent(parsed.type)}/${encodeURIComponent(parsed.id)}.json`);
+    }
+    urls.push(`https://v3-cinemeta.strem.io/meta/${encodeURIComponent(parsed.type)}/${encodeURIComponent(parsed.id)}.json`);
+
+    for (const url of urls) {
+      const data = await fetchJson(url, 5000);
+      if (data && data.meta) {
+        this.metaCache.set(cacheKey, data.meta);
+        return data.meta;
+      }
     }
     return null;
   }

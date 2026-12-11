@@ -40,9 +40,10 @@
       </button>
     </div>
 
-    <!-- Restart Notice (only on first run when WebView2 flag was just added) -->
+    <!-- Restart Notice (when Stremio is open without CDP port) -->
     <div id="restartNotice" class="notice-banner hidden">
-      Configuração automática aplicada! Reinicie o Stremio uma vez para ativar a sincronização.
+      <span>Stremio aberto sem modo Sync. Reinicie 1x para conectar:</span>
+      <button id="btnRestartStremio" class="btn-notice">Reiniciar Stremio</button>
     </div>
 
     <!-- Main Scrollable Content -->

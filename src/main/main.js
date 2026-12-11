@@ -3,7 +3,7 @@ const path = require('path');
 const fs = require('fs');
 
 const { getNetworkInfo } = require('./radmin');
-const { StremioWatcher } = require('./stremio-watcher');
+const { StremioWatcher, STREMIO_DEBUG_PORT } = require('./stremio-watcher');
 const { StremioBridge } = require('./stremio-bridge');
 const { SyncRoom, DEFAULT_PORT } = require('./sync-room');
 const { initUpdater } = require('./updater');
@@ -19,7 +19,7 @@ let isQuitting = false;
 let webViewFlagChanged = false;
 
 const stremioWatcher = new StremioWatcher(2000);
-const stremioBridge = new StremioBridge(9222);
+const stremioBridge = new StremioBridge([STREMIO_DEBUG_PORT, 9222]);
 const syncRoom = new SyncRoom();
 let updaterApi = null;
 
@@ -326,6 +326,15 @@ function registerIpc() {
     return { ok: true };
   });
 
+  ipcMain.handle('stremio:restart-with-sync', async () => {
+    stremioBridge.stop();
+    const res = await StremioWatcher.restartStremioWithSync(STREMIO_DEBUG_PORT);
+    if (res.ok) {
+      setTimeout(() => stremioBridge.start(), 1500);
+    }
+    return res;
+  });
+
   ipcMain.handle('stremio:join-member-media', async (_, memberId) => {
     const member = syncRoom.members.find((m) => m.id === memberId);
     if (!member || !member.media || !member.media.hash) {
@@ -414,7 +423,7 @@ app.on('second-instance', () => {
 });
 
 app.whenReady().then(async () => {
-  const flagResult = await StremioWatcher.ensureWebView2DebugFlag(9222);
+  const flagResult = await StremioWatcher.ensureWebView2DebugFlag(STREMIO_DEBUG_PORT);
   webViewFlagChanged = Boolean(flagResult.changed);
 
   const cfg = loadConfig();

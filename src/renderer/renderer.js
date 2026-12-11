@@ -270,6 +270,18 @@ async function init() {
     await window.tekSync.checkForUpdates();
   });
   $('btnInstallUpdate').addEventListener('click', () => window.tekSync.installUpdateNow());
+  $('btnRestartStremio').addEventListener('click', async () => {
+    $('btnRestartStremio').disabled = true;
+    $('btnRestartStremio').textContent = 'Reiniciando...';
+    const res = await window.tekSync.restartStremioWithSync();
+    $('btnRestartStremio').disabled = false;
+    $('btnRestartStremio').textContent = 'Reiniciar Stremio';
+    if (res.ok) {
+      showToast('Stremio reiniciado em modo Sync!');
+    } else {
+      showToast(res.error || 'Erro ao reiniciar Stremio');
+    }
+  });
 
   // Copy IP helpers
   const copyIp = async (ip) => {

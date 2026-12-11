@@ -11,6 +11,7 @@ contextBridge.exposeInMainWorld('tekSync', {
   leaveRoom: () => ipcRenderer.invoke('room:leave'),
 
   // Playback / Stremio actions
+  restartStremioWithSync: () => ipcRenderer.invoke('stremio:restart-with-sync'),
   joinMemberMedia: (memberId) => ipcRenderer.invoke('stremio:join-member-media', memberId),
   controlPlayback: (cmd) => ipcRenderer.invoke('stremio:control', cmd),
 
