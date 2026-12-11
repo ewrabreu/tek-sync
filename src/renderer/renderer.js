@@ -1,0 +1,390 @@
+const $ = (id) => document.getElementById(id);
+
+let appState = {
+  version: '1.0.0',
+  config: {},
+  network: { radminIp: null, preferredIp: '127.0.0.1' },
+  room: { mode: 'idle', members: [], activity: [] },
+  stremio: { running: false, cdpConnected: false, webViewFlagChanged: false }
+};
+
+let toastTimer = null;
+
+function showToast(text) {
+  const el = $('toast');
+  el.textContent = text;
+  el.classList.remove('hidden');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.add('hidden'), 2600);
+}
+
+function formatTime(sec) {
+  if (!Number.isFinite(sec) || sec < 0) return '0:00';
+  const s = Math.floor(sec);
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const r = s % 60;
+  return h > 0
+    ? `${h}:${String(m).padStart(2, '0')}:${String(r).padStart(2, '0')}`
+    : `${m}:${String(r).padStart(2, '0')}`;
+}
+
+function formatClock(ts) {
+  const d = new Date(ts);
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+}
+
+function escapeHtml(str) {
+  return String(str || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function renderStremioStatus() {
+  const pill = $('stremioStatusPill');
+  const text = $('stremioStatusText');
+  const notice = $('restartNotice');
+
+  pill.classList.remove('ok', 'warn');
+  if (appState.stremio.cdpConnected) {
+    pill.classList.add('ok');
+    text.textContent = 'Stremio conectado';
+    notice.classList.add('hidden');
+  } else if (appState.stremio.running) {
+    pill.classList.add('warn');
+    text.textContent = 'Stremio aberto (reinicie 1x p/ sync)';
+    notice.classList.remove('hidden');
+  } else {
+    text.textContent = 'Aguardando Stremio...';
+    notice.classList.toggle('hidden', !appState.stremio.webViewFlagChanged);
+  }
+}
+
+function renderNetwork() {
+  const ip = appState.network.radminIp || appState.network.preferredIp || 'Sem Radmin';
+  $('myRadminIp').textContent = ip;
+  $('hostIpPreview').textContent = appState.network.radminIp
+    ? appState.network.radminIp
+    : `${ip} (Radmin não detectado)`;
+}
+
+function renderRoom() {
+  const room = appState.room;
+  const inRoom = room.mode === 'host' || room.mode === 'client';
+
+  $('setupView').classList.toggle('hidden', inRoom);
+  $('roomView').classList.toggle('hidden', !inRoom);
+
+  if (!inRoom) return;
+
+  $('roomRoleBadge').textContent = room.mode === 'host' ? 'HOST' : 'CONVIDADO';
+  const connEl = $('roomConnStatus');
+  if (room.connected) {
+    connEl.textContent = 'Conectado';
+    connEl.classList.remove('offline');
+  } else {
+    connEl.textContent = 'Reconectando...';
+    connEl.classList.add('offline');
+  }
+
+  const displayIp = room.mode === 'host'
+    ? (appState.network.radminIp || appState.network.preferredIp)
+    : room.hostIp;
+  $('roomIpLine').textContent = `IP da Sala: ${displayIp}`;
+  $('roomIpLine').dataset.ip = displayIp;
+
+  // Render watching cards
+  const members = Array.isArray(room.members) ? room.members : [];
+  const watchingMembers = members.filter((m) => m.media && m.media.hash);
+  const watchingEl = $('watchingContainer');
+
+  const selfMember = members.find((m) => m.id === room.selfId);
+  const selfWatching = Boolean(selfMember && selfMember.media && selfMember.media.hash);
+  $('syncControlsBar').classList.toggle('hidden', !selfWatching);
+
+  if (selfWatching) {
+    $('btnPlayPause').textContent = selfMember.media.paused ? '▶ Play' : '⏸ Pause';
+  }
+
+  if (watchingMembers.length === 0) {
+    watchingEl.innerHTML = `
+      <div class="empty-state">
+        Ninguém está assistindo nada ainda.<br/>
+        Dê play em um filme ou episódio no Stremio para aparecer aqui!
+      </div>
+    `;
+  } else {
+    watchingEl.innerHTML = watchingMembers
+      .map((member) => {
+        const m = member.media;
+        const isSelf = member.id === room.selfId;
+        const elapsed = !m.paused && m.updatedAt ? Math.max(0, (Date.now() - m.updatedAt) / 1000) : 0;
+        const curTime = (Number(m.time) || 0) + elapsed;
+        const dur = Number(m.duration) || 0;
+        const pct = dur > 0 ? Math.min(100, Math.max(0, (curTime / dur) * 100)) : 0;
+        const subtitleParts = [m.epLabel, m.episodeTitle].filter(Boolean).join(' • ');
+        const imgUrl = m.thumbnail || m.poster || '';
+
+        return `
+          <div class="watch-card ${isSelf ? '' : 'clickable'}" data-member-id="${escapeHtml(member.id)}">
+            <div class="watch-thumb-wrap">
+              ${
+                imgUrl
+                  ? `<img class="watch-thumb" src="${escapeHtml(imgUrl)}" alt="${escapeHtml(m.title)}" />`
+                  : `<div class="watch-thumb-placeholder">🎬</div>`
+              }
+              <div class="watch-overlay">
+                <div class="watch-top-badges">
+                  <span class="watcher-pill">${member.isHost ? '👑 ' : ''}${escapeHtml(member.name)}${isSelf ? ' (você)' : ''}</span>
+                  <span class="state-pill ${m.paused ? 'paused' : ''}">${m.paused ? '⏸ Pausado' : '▶ Assistindo'}</span>
+                </div>
+                ${
+                  isSelf
+                    ? ''
+                    : `<div class="watch-join-cta">▶ Abrir mesmo episódio & magnet</div>`
+                }
+                <div class="watch-bottom-info">
+                  <div class="watch-title">${escapeHtml(m.title)}</div>
+                  <div class="watch-sub">
+                    <span>${escapeHtml(subtitleParts || (m.type === 'series' ? 'Série' : 'Filme'))}</span>
+                    <span>${formatTime(curTime)}${dur > 0 ? ' / ' + formatTime(dur) : ''}</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div class="watch-progress-bar">
+              <div class="watch-progress-fill" style="width: ${pct.toFixed(1)}%"></div>
+            </div>
+            <div class="watch-footer">
+              <span>${m.infoHash ? '🧲 Magnet sincronizado' : '🔗 Stream sincronizado'}</span>
+              ${
+                isSelf
+                  ? '<span>Transmitindo para a sala</span>'
+                  : '<span class="watch-hint">Clique na imagem para entrar →</span>'
+              }
+            </div>
+          </div>
+        `;
+      })
+      .join('');
+
+    watchingEl.querySelectorAll('.watch-card.clickable').forEach((card) => {
+      card.addEventListener('click', async () => {
+        const id = card.dataset.memberId;
+        const res = await window.tekSync.joinMemberMedia(id);
+        if (res.ok) {
+          showToast('Abrindo episódio e magnet no Stremio...');
+        } else {
+          showToast(res.error || 'Não foi possível abrir no Stremio');
+        }
+      });
+    });
+  }
+
+  // Members list
+  $('memberCount').textContent = String(members.length);
+  $('membersList').innerHTML = members
+    .map((m) => {
+      const isSelf = m.id === room.selfId;
+      const statusText = m.media && m.media.title
+        ? `${m.media.paused ? '⏸' : '▶'} ${m.media.title} ${m.media.epLabel || ''}`.trim()
+        : 'No menu do Stremio';
+      return `
+        <div class="member-row">
+          <div class="member-left">
+            <span class="member-dot"></span>
+            <span>${m.isHost ? '👑 ' : ''}${escapeHtml(m.name)}${isSelf ? ' (você)' : ''}</span>
+          </div>
+          <span class="member-status">${escapeHtml(statusText)}</span>
+        </div>
+      `;
+    })
+    .join('');
+
+  // Activity feed
+  const acts = Array.isArray(room.activity) ? [...room.activity].reverse() : [];
+  $('activityFeed').innerHTML = acts.length
+    ? acts
+        .map(
+          (a) => `
+            <div class="activity-item">
+              <span>${escapeHtml(a.text)}</span>
+              <span class="activity-time">${formatClock(a.ts)}</span>
+            </div>
+          `
+        )
+        .join('')
+    : '<div class="activity-item"><span>Sala pronta para sincronizar.</span></div>';
+}
+
+function showSetupError(msg) {
+  const el = $('setupError');
+  if (!msg) {
+    el.classList.add('hidden');
+    el.textContent = '';
+  } else {
+    el.textContent = msg;
+    el.classList.remove('hidden');
+  }
+}
+
+async function init() {
+  const initial = await window.tekSync.getInitialData();
+  appState = initial;
+
+  $('versionBadge').textContent = `v${initial.version}`;
+  $('inputName').value = initial.config.name || '';
+  $('inputHostIp').value = initial.config.lastHostIp || '';
+  $('chkOnlyStremio').checked = Boolean(initial.config.onlyWhenStremioOpen);
+  $('chkAutoStart').checked = Boolean(initial.config.autoStart);
+  $('btnPin').classList.toggle('active', Boolean(initial.config.alwaysOnTop));
+
+  renderStremioStatus();
+  renderNetwork();
+  renderRoom();
+
+  // Tabs
+  document.querySelectorAll('.tab').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('.tab').forEach((b) => b.classList.remove('active'));
+      btn.classList.add('active');
+      const tab = btn.dataset.tab;
+      $('panelJoin').classList.toggle('hidden', tab !== 'join');
+      $('panelHost').classList.toggle('hidden', tab !== 'host');
+      showSetupError('');
+    });
+  });
+
+  // Titlebar controls
+  $('btnHide').addEventListener('click', () => window.tekSync.minimizeToTray());
+  $('btnPin').addEventListener('click', async () => {
+    const next = !$('btnPin').classList.contains('active');
+    await window.tekSync.toggleAlwaysOnTop(next);
+    $('btnPin').classList.toggle('active', next);
+    showToast(next ? 'Janela fixada no topo' : 'Fixação removida');
+  });
+  $('btnCheckUpdate').addEventListener('click', async () => {
+    showToast('Verificando atualizações no GitHub...');
+    await window.tekSync.checkForUpdates();
+  });
+  $('btnInstallUpdate').addEventListener('click', () => window.tekSync.installUpdateNow());
+
+  // Copy IP helpers
+  const copyIp = async (ip) => {
+    if (!ip) return;
+    await window.tekSync.copyText(ip);
+    showToast(`IP copiado: ${ip}`);
+  };
+  $('btnCopyMyIp').addEventListener('click', () => copyIp(appState.network.radminIp || appState.network.preferredIp));
+  $('btnCopyHostPreview').addEventListener('click', () => copyIp(appState.network.radminIp || appState.network.preferredIp));
+  $('roomIpLine').addEventListener('click', () => copyIp($('roomIpLine').dataset.ip));
+
+  // Settings toggles
+  $('chkOnlyStremio').addEventListener('change', (e) => {
+    window.tekSync.saveConfig({ onlyWhenStremioOpen: e.target.checked });
+  });
+  $('chkAutoStart').addEventListener('change', (e) => {
+    window.tekSync.saveConfig({ autoStart: e.target.checked });
+  });
+
+  // Join Room
+  $('btnJoin').addEventListener('click', async () => {
+    const name = $('inputName').value.trim();
+    const hostIp = $('inputHostIp').value.trim();
+    if (!name) return showSetupError('Digite seu nome antes de entrar.');
+    if (!hostIp) return showSetupError('Digite o IP do Host (Radmin VPN).');
+    showSetupError('');
+
+    $('btnJoin').disabled = true;
+    $('btnJoin').textContent = 'Conectando...';
+    const res = await window.tekSync.joinRoom({ name, hostIp });
+    $('btnJoin').disabled = false;
+    $('btnJoin').textContent = 'Conectar na Sala';
+
+    if (!res.ok) {
+      showSetupError(`Não foi possível conectar em ${hostIp}: ${res.error || 'verifique o Radmin VPN e se o Host criou a sala.'}`);
+    } else {
+      showToast('Conectado na sala!');
+    }
+  });
+
+  // Host Room
+  $('btnHost').addEventListener('click', async () => {
+    const name = $('inputName').value.trim();
+    if (!name) return showSetupError('Digite seu nome antes de criar a sala.');
+    showSetupError('');
+
+    $('btnHost').disabled = true;
+    $('btnHost').textContent = 'Criando...';
+    const res = await window.tekSync.hostRoom({ name });
+    $('btnHost').disabled = false;
+    $('btnHost').textContent = 'Criar Sala';
+
+    if (!res.ok) {
+      showSetupError(`Erro ao criar sala: ${res.error}`);
+    } else {
+      showToast('Sala criada! Envie seu IP do Radmin.');
+    }
+  });
+
+  // Leave Room
+  $('btnLeave').addEventListener('click', async () => {
+    await window.tekSync.leaveRoom();
+    showToast('Você saiu da sala');
+  });
+
+  // Sync playback controls
+  $('btnPlayPause').addEventListener('click', () => window.tekSync.controlPlayback({ action: 'toggle-play' }));
+  $('btnRew').addEventListener('click', () => window.tekSync.controlPlayback({ action: 'seek-delta', delta: -15 }));
+  $('btnFwd').addEventListener('click', () => window.tekSync.controlPlayback({ action: 'seek-delta', delta: 15 }));
+
+  // Live IPC updates
+  window.tekSync.onRoomUpdate((snapshot) => {
+    appState.room = snapshot;
+    renderRoom();
+  });
+
+  window.tekSync.onStremioStatus((status) => {
+    appState.stremio = status;
+    renderStremioStatus();
+  });
+
+  window.tekSync.onToast(({ text }) => {
+    if (text) showToast(text);
+  });
+
+  window.tekSync.onUpdaterStatus((info) => {
+    const banner = $('updateBanner');
+    const txt = $('updateText');
+    const btn = $('btnInstallUpdate');
+
+    if (info.status === 'available') {
+      banner.classList.remove('hidden');
+      txt.textContent = `Nova versão v${info.version} encontrada! Baixando...`;
+      btn.classList.add('hidden');
+    } else if (info.status === 'downloading') {
+      banner.classList.remove('hidden');
+      txt.textContent = `Baixando atualização... ${info.percent}%`;
+      btn.classList.add('hidden');
+    } else if (info.status === 'downloaded') {
+      banner.classList.remove('hidden');
+      txt.textContent = `Versão v${info.version} pronta para instalar!`;
+      btn.classList.remove('hidden');
+    } else if (info.status === 'up-to-date') {
+      showToast(`Você já está na última versão (v${info.currentVersion})`);
+    } else if (info.status === 'dev-mode') {
+      showToast('Auto-update funciona na versão instalada (.exe)');
+    }
+  });
+
+  // Tick progress bar smoothly every second while in a room
+  setInterval(() => {
+    if (appState.room && appState.room.mode !== 'idle') {
+      renderRoom();
+    }
+  }, 1000);
+}
+
+init();

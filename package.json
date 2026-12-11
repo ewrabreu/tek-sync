@@ -1,0 +1,70 @@
+{
+  "name": "tek-sync",
+  "productName": "Tek Sync",
+  "version": "1.0.0",
+  "description": "Watch Together para Stremio via Radmin VPN com sincronização em tempo real e auto-atualização pelo GitHub.",
+  "main": "src/main/main.js",
+  "author": "ewrabreu",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/ewrabreu/tek-sync.git"
+  },
+  "scripts": {
+    "start": "electron .",
+    "build": "electron-builder --win --publish never",
+    "build:local": "electron-builder --win --publish never -c.win.signAndEditExecutable=false",
+    "release": "electron-builder --win --publish always",
+    "release:gh": "node scripts/release-gh.js",
+    "gen-icons": "node scripts/generate-icons.js"
+  },
+  "dependencies": {
+    "electron-updater": "^6.3.9",
+    "ws": "^8.18.0"
+  },
+  "devDependencies": {
+    "electron": "^33.2.1",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "com.teksync.stremio",
+    "productName": "Tek Sync",
+    "artifactName": "Tek-Sync-Setup-${version}.${ext}",
+    "directories": {
+      "output": "dist",
+      "buildResources": "assets"
+    },
+    "files": [
+      "src/**/*",
+      "assets/**/*",
+      "package.json"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "assets/icon.ico"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": false,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Tek Sync",
+      "runAfterFinish": true
+    },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "ewrabreu",
+        "repo": "tek-sync"
+      }
+    ]
+  }
+}

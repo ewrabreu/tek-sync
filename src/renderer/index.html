@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Tek Sync — Watch Together</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app">
+    <!-- Custom Titlebar -->
+    <header class="titlebar">
+      <div class="titlebar-brand">
+        <img src="../../assets/icon.png" alt="Tek Sync" class="brand-icon" />
+        <span class="brand-name">Tek Sync</span>
+        <span id="versionBadge" class="version-badge">v1.0.0</span>
+      </div>
+      <div class="titlebar-actions">
+        <button id="btnPin" class="icon-btn active" title="Sempre no topo">📌</button>
+        <button id="btnCheckUpdate" class="icon-btn" title="Verificar atualizações no GitHub">↻</button>
+        <button id="btnHide" class="icon-btn close-btn" title="Minimizar para a bandeja">✕</button>
+      </div>
+    </header>
+
+    <!-- Update Banner -->
+    <div id="updateBanner" class="update-banner hidden">
+      <span id="updateText">Nova atualização disponível!</span>
+      <button id="btnInstallUpdate" class="btn-update hidden">Atualizar agora</button>
+    </div>
+
+    <!-- Status Strip -->
+    <div class="status-strip">
+      <div class="status-pill" id="stremioStatusPill">
+        <span class="dot"></span>
+        <span id="stremioStatusText">Verificando Stremio...</span>
+      </div>
+      <button class="ip-pill" id="btnCopyMyIp" title="Clique para copiar seu IP do Radmin VPN">
+        <span class="ip-label">Radmin:</span>
+        <span id="myRadminIp">...</span>
+      </button>
+    </div>
+
+    <!-- Restart Notice (only on first run when WebView2 flag was just added) -->
+    <div id="restartNotice" class="notice-banner hidden">
+      Configuração automática aplicada! Reinicie o Stremio uma vez para ativar a sincronização.
+    </div>
+
+    <!-- Main Scrollable Content -->
+    <main class="content">
+      <!-- SETUP VIEW -->
+      <section id="setupView" class="view">
+        <div class="card">
+          <label class="field-label" for="inputName">Seu nome</label>
+          <input id="inputName" class="input" type="text" maxlength="28" placeholder="Ex: Ewerton" autocomplete="off" />
+
+          <div class="tabs">
+            <button class="tab active" data-tab="join">Entrar na Sala</button>
+            <button class="tab" data-tab="host">Criar Sala (Host)</button>
+          </div>
+
+          <!-- Join Panel -->
+          <div id="panelJoin" class="tab-panel">
+            <label class="field-label" for="inputHostIp">IP do Host (Radmin VPN)</label>
+            <input id="inputHostIp" class="input" type="text" placeholder="Ex: 26.123.45.67" autocomplete="off" />
+            <button id="btnJoin" class="btn btn-primary">Conectar na Sala</button>
+          </div>
+
+          <!-- Host Panel -->
+          <div id="panelHost" class="tab-panel hidden">
+            <div class="host-ip-box">
+              <div>
+                <div class="host-ip-caption">Envie este IP do Radmin para seus amigos:</div>
+                <div id="hostIpPreview" class="host-ip-value">Detectando...</div>
+              </div>
+              <button id="btnCopyHostPreview" class="btn btn-ghost btn-sm">Copiar</button>
+            </div>
+            <button id="btnHost" class="btn btn-primary">Criar Sala</button>
+          </div>
+
+          <div id="setupError" class="error-text hidden"></div>
+        </div>
+
+        <div class="card settings-card">
+          <label class="toggle-row">
+            <span>Mostrar janela só quando Stremio abrir</span>
+            <input type="checkbox" id="chkOnlyStremio" checked />
+          </label>
+          <label class="toggle-row">
+            <span>Iniciar com o Windows (bandeja)</span>
+            <input type="checkbox" id="chkAutoStart" checked />
+          </label>
+        </div>
+      </section>
+
+      <!-- ROOM VIEW -->
+      <section id="roomView" class="view hidden">
+        <div class="room-header card">
+          <div class="room-meta">
+            <div class="room-badge-row">
+              <span id="roomRoleBadge" class="role-badge">HOST</span>
+              <span id="roomConnStatus" class="conn-status">Conectado</span>
+            </div>
+            <div id="roomIpLine" class="room-ip-line" title="Clique para copiar IP">IP: —</div>
+          </div>
+          <button id="btnLeave" class="btn btn-danger btn-sm">Sair</button>
+        </div>
+
+        <!-- Watching Now Cards (Click image to jump to exact episode + magnet) -->
+        <div class="section-title">Assistindo na Sala</div>
+        <div id="watchingContainer" class="watching-list">
+          <div class="empty-state">
+            Ninguém deu play ainda. Abra um filme ou episódio no Stremio!
+          </div>
+        </div>
+
+        <!-- Quick Sync Controls -->
+        <div id="syncControlsBar" class="sync-controls card hidden">
+          <div class="sync-controls-label">Controle Sincronizado</div>
+          <div class="sync-controls-btns">
+            <button id="btnRew" class="btn btn-ghost btn-ctrl" title="Voltar 15s">⏪ -15s</button>
+            <button id="btnPlayPause" class="btn btn-primary btn-ctrl">⏯ Play / Pause</button>
+            <button id="btnFwd" class="btn btn-ghost btn-ctrl" title="Avançar 15s">+15s ⏩</button>
+          </div>
+        </div>
+
+        <!-- Members -->
+        <div class="section-title">
+          Na Sala (<span id="memberCount">0</span>)
+        </div>
+        <div id="membersList" class="members-list card"></div>
+
+        <!-- Activity Log -->
+        <div class="section-title">Atividade</div>
+        <div id="activityFeed" class="activity-feed card"></div>
+      </section>
+    </main>
+
+    <!-- Toast -->
+    <div id="toast" class="toast hidden"></div>
+  </div>
+
+  <script src="renderer.js"></script>
+</body>
+</html>
